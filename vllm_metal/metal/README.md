@@ -31,10 +31,10 @@ Source builds require the `build` extra and the Xcode Metal toolchain.
 | Library | Source builder | Concatenated sources (in order) |
 |---------|----------------|----------------------------------|
 | **v2 paged attention** | `_build_v2_paged_attention_source` | `#define VLLM_METAL_PARTITION_SIZE` · `#define VLLM_METAL_PA_WINDOW_ROWS` · `#define VLLM_METAL_KERNEL_HEAD_SIZES` · `#define VLLM_METAL_TQ_HEAD_SIZES` · `utils.metal` · `turboquant.metal` · `reshape_and_cache.metal` · `pagedattention.metal` · `pagedattention_tiled.metal` |
-| **GDN state operations** | `_build_gdn_source` | `utils.metal` · `gdn_linear_attention.metal` · `gdn_state_scatter.metal` |
+| **GDN state operations** | `_build_gdn_source` | `utils.metal` · `gdn_conv1d_update.metal` · `gdn_linear_attention.metal` · `gdn_state_scatter.metal` · `inkling_short_conv.metal` |
 | **MLA** | `_build_mla_paged_attention_source` | `utils.metal` · `mla.metal` |
 | **Sampling** | `_build_sampling_source` | `sampling.metal` · `sampling_filter.metal` |
-| **NAX prefill** | `_build_nax_source` | `pagedattention_nax.metal` (optional; macOS 26.2 SDK or newer to build) |
+| **NAX prefill** | `_build_nax_source` | `utils.metal` · `pagedattention_nax.metal` (optional; macOS 26.2 SDK or newer to build) |
 
 ### 2. `mx.fast.metal_kernel` snippets: `attention/impls/gdn_lazy.py`
 
@@ -43,7 +43,6 @@ directly through MLX, via `_read_v2_metal_source`:
 
 | Shader | Compiled kernel name |
 |--------|----------------------|
-| `gdn_conv1d_silu_decode.metal` | `gdn_conv1d_silu_decode_v2` |
 | `gdn_conv1d_silu_prefill.metal` | `gdn_conv1d_silu_prefill_v2` |
 | `gdn_recurrent_decode.metal` | `gdn_recurrent_decode_v2` |
 | `gdn_recurrent_prefill.metal` | `gdn_recurrent_prefill_v2` |
@@ -61,16 +60,17 @@ pure decode retains its existing kernel. There is no separate packed user switch
 
 | File | Role |
 |------|------|
-| `utils.metal` | Native `bfloat16_t` typedef and generic `Vec<T, N>` / `Vec8<T>` types. Adapted from Apple MLX. |
+| `utils.metal` | Packed token and query-block sequence lookup, plus `bfloat16_t` and vector types adapted from Apple MLX. |
 | `reshape_and_cache.metal` | Scatter projected K/V into the paged cache through an MLX Primitive. |
 | `pagedattention.metal` | Per-token paged-attention kernel with online softmax and sink support. Adapted from Apple MLX + vLLM. |
 | `pagedattention_tiled.metal` | Tiled Flash-Attention-style kernel using simdgroup 8×8 MMA; shares the paged-attention library. |
 | `pagedattention_nax.metal` | Optional M5 NAX paged-prefill kernel using MPP tensor operations. |
 | `turboquant.metal` | TurboQuant encode/scatter and dequantization helpers: asymmetric uniform K quantization and Lloyd-Max V quantization with FWHT rotation. |
 | `mla.metal` | Single-pass paged Multi-head Latent Attention. |
-| `gdn_linear_attention.metal` | GDN (gated delta-net) linear-attention kernel for hybrid models. |
+| `gdn_linear_attention.metal` | GDN (gated delta-net) recurrence kernel for the PyTorch MPS backend. |
 | `gdn_state_scatter.metal` | Scatter or zero cache/state rows, including updates to shared upstream storage. |
-| `gdn_conv1d_silu_decode.metal` | Lazy GDN decode: causal conv1d + SiLU. |
+| `inkling_short_conv.metal` | Inkling ragged causal short convolution (static and dynamic) reading paged history and scattering inputs. |
+| `gdn_conv1d_update.metal` | Shared MLX/MPS depthwise decode convolution, SiLU and in-place history update. |
 | `gdn_conv1d_silu_prefill.metal` | Lazy GDN prefill: causal conv1d + SiLU. |
 | `gdn_recurrent_decode.metal` | Lazy GDN decode: recurrent state update. |
 | `gdn_recurrent_prefill.metal` | Lazy GDN prefill: recurrent state updates over packed sequences. |
